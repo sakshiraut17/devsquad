@@ -143,7 +143,7 @@ class HealthService:
             return result
 
         try:
-            client = docker.from_env(timeout=1)
+            client = docker.from_env(timeout=3)
             is_alive = client.ping()
             if is_alive:
                 version_info = client.version()
