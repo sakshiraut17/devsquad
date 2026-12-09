@@ -65,8 +65,8 @@ export default function RepositoriesPage() {
   const [accountRepos, setAccountRepos] = useState<any[]>([]);
   const [accountReposLoading, setAccountReposLoading] = useState(false);
   const [accountReposError, setAccountReposError] = useState<string | null>(null);
-  const [activeAccountUsername, setActiveAccountUsername] = useState<string>("ayushkale06");
-  const [usernameInputQuery, setUsernameInputQuery] = useState<string>("ayushkale06");
+  const [activeAccountUsername, setActiveAccountUsername] = useState<string>("");
+  const [usernameInputQuery, setUsernameInputQuery] = useState<string>("");
   const [accountFilter, setAccountFilter] = useState("");
   const [healthFilter, setHealthFilter] = useState<"all" | "errors" | "healthy">("all");
   const [importingRepoName, setImportingRepoName] = useState<string | null>(null);
@@ -173,9 +173,15 @@ export default function RepositoriesPage() {
     const storedProfile = getStoredGitHubProfile();
     const token = getStoredGitHubToken() || undefined;
 
-    const targetUser = usernameOverride || storedUsername || storedProfile?.login || "ayushkale06";
+    const targetUser = usernameOverride || storedUsername || storedProfile?.login || "";
     setActiveAccountUsername(targetUser);
     setUsernameInputQuery(targetUser);
+
+    if (!targetUser && !token) {
+      setAccountRepos([]);
+      setAccountReposLoading(false);
+      return;
+    }
 
     setAccountReposLoading(true);
     setAccountReposError(null);
@@ -318,7 +324,7 @@ export default function RepositoriesPage() {
       const u = getStoredGitHubUsername();
       const p = getStoredGitHubProfile();
       const perms = getStoredGitHubPermissions();
-      const nextUser = u || p?.login || "ayushkale06";
+      const nextUser = u || p?.login || "";
       setActiveAccountUsername(nextUser);
       setUsernameInputQuery(nextUser);
       setAccountPermissions(perms);

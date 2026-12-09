@@ -199,7 +199,7 @@ async def publish_solution_to_github(payload: PublishSolutionRequest) -> dict[st
             ])
         sections.extend([
             f"---",
-            f"*Resolved and verified via [DevSquad](https://github.com/ayushkale06/devsquad-main) Real-Time AI Engineering Platform.*",
+            f"*Resolved and verified via DevSquad Real-Time AI Engineering Platform.*",
         ])
         comment_body = "\n".join(sections)
 
@@ -622,11 +622,11 @@ async def list_user_repositories(
     except Exception as exc:
         logger.warning(f"Live GitHub API list_user_repositories failed ({exc}), falling back to resilient discovery.")
 
-    # Resilient fallback: scrape public repository profile
-    target_user = username or "ayushkale06"
-    scraped_repos = await _scrape_public_user_repositories(target_user)
-    if scraped_repos:
-        return scraped_repos
+    # Resilient fallback: scrape public repository profile when username is provided
+    if username:
+        scraped_repos = await _scrape_public_user_repositories(username)
+        if scraped_repos:
+            return scraped_repos
 
     return []
 
