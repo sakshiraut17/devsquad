@@ -431,7 +431,7 @@ function LoginForm() {
                     value={githubUsernameInput}
                     onChange={(e) => setGithubUsernameInput(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-surface-elevated border border-border-subtle text-sm text-text-primary focus:outline-none focus:border-cyan-400 transition-colors font-mono"
-                    placeholder="e.g. ayushkale06"
+                    placeholder="e.g. your-github-username"
                   />
                 </div>
 

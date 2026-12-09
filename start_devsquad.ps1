@@ -1,4 +1,4 @@
-$rootDir = "C:\Users\ayush\Desktop\devsquad-main"
+$rootDir = $PSScriptRoot
 
 # 1. Kill any existing processes holding port 8000 or 3000
 Get-NetTCPConnection -LocalPort 8000, 3000 -ErrorAction SilentlyContinue | ForEach-Object {

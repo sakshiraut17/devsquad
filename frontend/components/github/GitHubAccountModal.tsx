@@ -393,7 +393,7 @@ export function GitHubAccountModal({
                         <User className="w-3.5 h-3.5 text-text-muted absolute left-3 top-2.5" />
                         <input
                           type="text"
-                          placeholder="e.g. ayushkale06"
+                          placeholder="e.g. your-github-username"
                           value={usernameInput}
                           onChange={(e) => setUsernameInput(e.target.value)}
                           className="w-full pl-8 pr-3 py-2 text-xs rounded-lg bg-surface border border-border-subtle focus:outline-none focus:border-emerald-500 text-text-primary font-mono"

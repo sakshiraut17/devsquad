@@ -260,7 +260,7 @@ async def test_get_token_permissions_authorized():
                 "x-ratelimit-limit": "5000",
                 "x-ratelimit-remaining": "4990",
             },
-            json={"login": "ayushkale06", "id": 12345},
+            json={"login": "devsquad-user", "id": 12345},
         )
 
     transport = httpx.MockTransport(handler)
@@ -268,7 +268,7 @@ async def test_get_token_permissions_authorized():
         svc = GitHubService(token="ghp_test123", base_url="https://api.github.com", http_client=client)
         perms = await svc.get_token_permissions()
         assert perms["authenticated"] is True
-        assert perms["username"] == "ayushkale06"
+        assert perms["username"] == "devsquad-user"
         assert perms["can_write_issues"] is True
         assert perms["can_create_prs"] is True
         assert "repo" in perms["scopes"]

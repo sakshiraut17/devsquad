@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-WORKSPACE = Path(r"C:\Users\ayush\Desktop\devsquad-main")
+WORKSPACE = Path(__file__).resolve().parent
 HTML_FILE = WORKSPACE / "presentation_guide_temp.html"
 PDF_FILE = WORKSPACE / "DevSquad_Professor_Presentation_Guide.pdf"
 EDGE_EXE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
