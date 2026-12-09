@@ -436,4 +436,24 @@ export interface CreatePullRequestResult {
   message: string;
 }
 
+export interface GitHubRepoWithHealth {
+  id: number;
+  name: string;
+  full_name: string;
+  owner: string;
+  default_branch: string;
+  description?: string | null;
+  is_private: boolean;
+  html_url: string;
+  stargazers_count: number;
+  forks_count: number;
+  language?: string | null;
+  open_issues_count: number;
+  ci_status: "failing" | "passing" | "running" | "none";
+  failed_workflow_name?: string | null;
+  failed_run_url?: string | null;
+  ci_conclusion?: string | null;
+  health_badge: "red_cross" | "has_issues" | "healthy";
+}
+
 

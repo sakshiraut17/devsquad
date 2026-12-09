@@ -733,4 +733,67 @@ class GitHubService:
         self._handle_response_error(resp, f"create pull request on {owner}/{repo}")
         return resp.json()
 
+    async def get_repo_ci_health(
+        self,
+        owner: str,
+        repo: str,
+        branch: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Inspect latest GitHub Actions workflow run to detect red-cross CI failures."""
+        url = f"{self.base_url}/repos/{owner}/{repo}/actions/runs"
+        params: dict[str, Any] = {"per_page": 3}
+        if branch:
+            params["branch"] = branch
+        try:
+            resp = await self.client.get(url, params=params)
+            if resp.status_code != 200:
+                return {"ci_status": "none", "workflow_name": None, "run_url": None, "conclusion": None}
+            runs = resp.json().get("workflow_runs") or []
+            if not runs:
+                return {"ci_status": "none", "workflow_name": None, "run_url": None, "conclusion": None}
+
+            latest = runs[0]
+            conclusion = (latest.get("conclusion") or "").lower()
+            run_status = (latest.get("status") or "").lower()
+
+            if conclusion in ("failure", "timed_out", "action_required", "startup_failure"):
+                ci_status = "failing"
+            elif run_status in ("in_progress", "queued", "waiting"):
+                ci_status = "running"
+            elif conclusion == "success":
+                ci_status = "passing"
+            else:
+                ci_status = "none"
+
+            return {
+                "ci_status": ci_status,
+                "workflow_name": latest.get("name"),
+                "run_url": latest.get("html_url"),
+                "head_sha": latest.get("head_sha"),
+                "conclusion": conclusion or run_status,
+                "updated_at": latest.get("updated_at"),
+            }
+        except Exception:
+            return {"ci_status": "none", "workflow_name": None, "run_url": None, "conclusion": None}
+
+    async def create_repository(
+        self,
+        name: str,
+        description: str = "DevSquad automated bug & CI red-cross test repository",
+        private: bool = False,
+    ) -> dict[str, Any]:
+        """Create a new repository on the authenticated user's GitHub account."""
+        url = f"{self.base_url}/user/repos"
+        resp = await self.client.post(
+            url,
+            json={
+                "name": name,
+                "description": description,
+                "private": private,
+                "auto_init": True,
+            },
+        )
+        self._handle_response_error(resp, f"create repository {name}")
+        return resp.json()
+
 

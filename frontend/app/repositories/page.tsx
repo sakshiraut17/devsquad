@@ -22,6 +22,11 @@ import {
   Star,
   Layers,
   ArrowUpRight,
+  XCircle,
+  GitPullRequest,
+  X,
+  Zap,
+  Loader2,
 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { StatusBadge } from "@/components/layout/StatusBadge";
@@ -31,8 +36,10 @@ import {
   getStoredGitHubToken,
   getStoredGitHubUsername,
   getStoredGitHubPermissions,
+  clearStoredGitHubSession,
 } from "@/lib/auth/githubSession";
-import { Issue, Repository, Run, GitHubUserProfile, GitHubTokenPermissions } from "@/types";
+import { clearSession } from "@/lib/auth/session";
+import { Issue, Repository, Run, GitHubUserProfile, GitHubTokenPermissions, QuickSolverResult } from "@/types";
 import { formatDate } from "@/lib/utils";
 
 export default function RepositoriesPage() {
@@ -61,8 +68,18 @@ export default function RepositoriesPage() {
   const [activeAccountUsername, setActiveAccountUsername] = useState<string>("ayushkale06");
   const [usernameInputQuery, setUsernameInputQuery] = useState<string>("ayushkale06");
   const [accountFilter, setAccountFilter] = useState("");
+  const [healthFilter, setHealthFilter] = useState<"all" | "errors" | "healthy">("all");
   const [importingRepoName, setImportingRepoName] = useState<string | null>(null);
   const [accountPermissions, setAccountPermissions] = useState<GitHubTokenPermissions | null>(null);
+
+  // Red-Cross / Error Diagnose & Permission-Gated Fix Modal state
+  const [diagnosingRepo, setDiagnosingRepo] = useState<string | null>(null);
+  const [fixModalResult, setFixModalResult] = useState<QuickSolverResult | null>(null);
+  const [fixModalError, setFixModalError] = useState<string | null>(null);
+  const [permissionGranted, setPermissionGranted] = useState(false);
+  const [applyingFix, setApplyingFix] = useState(false);
+  const [applySuccessUrl, setApplySuccessUrl] = useState<string | null>(null);
+  const [creatingDemoRepo, setCreatingDemoRepo] = useState(false);
 
   const confirmDeleteRepository = async () => {
     if (!repoPendingDelete) return;
@@ -163,7 +180,12 @@ export default function RepositoriesPage() {
     setAccountReposLoading(true);
     setAccountReposError(null);
     try {
-      const data = await api.getUserRepositories(targetUser, token, 1, 50);
+      let data: any[] = [];
+      try {
+        data = await api.getUserRepositoriesHealth(targetUser, token, 18);
+      } catch {
+        data = await api.getUserRepositories(targetUser, token, 1, 50);
+      }
       setAccountRepos(Array.isArray(data) ? data : []);
     } catch (err: any) {
       console.warn("Failed to load account repositories:", err);
@@ -172,6 +194,95 @@ export default function RepositoriesPage() {
       setAccountReposLoading(false);
     }
   };
+
+  async function handleDiagnoseRepo(repoFullName: string) {
+    if (!repoFullName) return;
+    setDiagnosingRepo(repoFullName);
+    setFixModalResult(null);
+    setFixModalError(null);
+    setPermissionGranted(false);
+    setApplySuccessUrl(null);
+
+    const token = getStoredGitHubToken() || undefined;
+    try {
+      const res = await api.quickSolve(repoFullName, undefined, undefined, token);
+      setFixModalResult(res);
+    } catch (err: any) {
+      setError(err?.message || `Failed to diagnose ${repoFullName}`);
+    } finally {
+      setDiagnosingRepo(null);
+    }
+  }
+
+  async function handleApplyFixWithPermission(commitDirect: boolean) {
+    if (!fixModalResult || !permissionGranted) return;
+    setApplyingFix(true);
+    setFixModalError(null);
+    setApplySuccessUrl(null);
+
+    let token = getStoredGitHubToken() || undefined;
+    if (!token) {
+      const promptToken = window.prompt(
+        `Permission Confirmed! Enter a GitHub Personal Access Token (with 'repo' scope) to ${
+          commitDirect ? "commit directly to main" : "open a Pull Request"
+        } on ${fixModalResult.repository_name}:`
+      );
+      if (!promptToken || !promptToken.trim()) {
+        setFixModalError("A GitHub Personal Access Token with 'repo' scope is required to push changes.");
+        setApplyingFix(false);
+        return;
+      }
+      token = promptToken.trim();
+      localStorage.setItem("devsquad_github_token", token);
+      window.dispatchEvent(new Event("devsquad_github_session_change"));
+    }
+
+    try {
+      const res = await api.createPullRequest({
+        target: fixModalResult.repository_name,
+        issue_number: fixModalResult.issue_number || null,
+        issue_title: fixModalResult.issue_title,
+        diagnosis: fixModalResult.problem_diagnosis,
+        root_cause: fixModalResult.root_cause,
+        code_patch: fixModalResult.code_patch,
+        verification_steps: fixModalResult.verification_steps,
+        commit_direct: commitDirect,
+        token,
+      });
+      setApplySuccessUrl(res.pr_url || res.html_url || `https://github.com/${fixModalResult.repository_name}`);
+      await loadAccountRepositories(activeAccountUsername);
+    } catch (err: any) {
+      setFixModalError(err?.message || "Failed to apply fix to GitHub repository.");
+    } finally {
+      setApplyingFix(false);
+    }
+  }
+
+  async function handleCreateDemoErrorRepo() {
+    setCreatingDemoRepo(true);
+    setError(null);
+    setImportSuccess(null);
+    const token = getStoredGitHubToken() || undefined;
+    if (!token) {
+      setError("Please sign in with GitHub first (click Sign In -> Login with GitHub) so DevSquad can create a test repository on your account.");
+      setCreatingDemoRepo(false);
+      return;
+    }
+    const repoName = `devsquad-error-demo-${Math.floor(100 + Math.random() * 900)}`;
+    try {
+      const res = await api.createDemoErrorRepo(repoName, token);
+      setImportSuccess(`Created buggy test repo ${res.full_name} with Issue #${res.issue_number}! Refreshing scanner...`);
+      await loadAccountRepositories(activeAccountUsername);
+      setHealthFilter("errors");
+    } catch (err: any) {
+      if (err?.status === 401) {
+        clearStoredGitHubSession();
+      }
+      setError(err?.message || "Failed to create demo error repository on GitHub.");
+    } finally {
+      setCreatingDemoRepo(false);
+    }
+  }
 
   async function handleImportAccountRepo(repoFullName: string) {
     if (!repoFullName) return;
@@ -223,6 +334,10 @@ export default function RepositoriesPage() {
 
   const filteredAccountRepos = (accountRepos || []).filter((repo) => {
     if (!repo) return false;
+    const isErrorRepo = repo.health_badge === "red_cross" || repo.health_badge === "has_issues" || (repo.open_issues_count || 0) > 0;
+    if (healthFilter === "errors" && !isErrorRepo) return false;
+    if (healthFilter === "healthy" && isErrorRepo) return false;
+
     if (!accountFilter.trim()) return true;
     const q = accountFilter.toLowerCase();
     return (
@@ -232,6 +347,9 @@ export default function RepositoriesPage() {
       (repo.description && repo.description.toLowerCase().includes(q))
     );
   });
+
+  const redCrossCount = (accountRepos || []).filter((r) => r?.health_badge === "red_cross").length;
+  const issueRepoCount = (accountRepos || []).filter((r) => r?.health_badge === "red_cross" || r?.health_badge === "has_issues" || (r?.open_issues_count || 0) > 0).length;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-background">
@@ -314,7 +432,7 @@ export default function RepositoriesPage() {
           animate={{ opacity: 1, y: 0 }}
           className="p-5 rounded-2xl bg-surface-elevated/40 border border-border-subtle shadow-md space-y-4"
         >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-border-subtle/60">
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-border-subtle/60">
             <div className="flex items-start sm:items-center gap-3">
               <div className="p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-400 shrink-0">
                 <Github className="w-5 h-5" />
@@ -409,6 +527,64 @@ export default function RepositoriesPage() {
             </div>
           </div>
 
+          {/* Health Filter Chips (All / Red Cross & Errors / Clean) */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setHealthFilter("all")}
+              className={`px-3 py-1 rounded-full text-xs font-mono border transition-all ${
+                healthFilter === "all"
+                  ? "bg-cyan-500/20 text-cyan-300 border-cyan-500/40 font-semibold"
+                  : "bg-surface border-border-subtle text-text-secondary hover:text-text-primary"
+              }`}
+            >
+              All ({accountRepos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHealthFilter("errors")}
+              className={`px-3 py-1 rounded-full text-xs font-mono border flex items-center gap-1.5 transition-all ${
+                healthFilter === "errors"
+                  ? "bg-rose-500/20 text-rose-300 border-rose-500/40 font-semibold"
+                  : "bg-surface border-border-subtle text-text-secondary hover:text-rose-300"
+              }`}
+            >
+              <XCircle className="w-3.5 h-3.5 text-rose-400" />
+              <span>Errors &amp; Red Cross ({issueRepoCount}{redCrossCount > 0 ? ` • ${redCrossCount} CI ❌` : ""})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHealthFilter("healthy")}
+              className={`px-3 py-1 rounded-full text-xs font-mono border flex items-center gap-1.5 transition-all ${
+                healthFilter === "healthy"
+                  ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-semibold"
+                  : "bg-surface border-border-subtle text-text-secondary hover:text-emerald-300"
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Healthy ({Math.max(0, accountRepos.length - issueRepoCount)})</span>
+            </button>
+            <button
+              type="button"
+              disabled={creatingDemoRepo}
+              onClick={handleCreateDemoErrorRepo}
+              className="ml-auto px-3 py-1 rounded-full text-xs font-mono border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 flex items-center gap-1.5 transition-all disabled:opacity-50"
+              title="Creates a real test repo on your GitHub account with a ZeroDivisionError bug to test DevSquad's auto-fix"
+            >
+              {creatingDemoRepo ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Creating Demo Repo...</span>
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Demo Error Repo</span>
+                </>
+              )}
+            </button>
+          </div>
+
           {/* Account Repositories Grid */}
           {accountReposLoading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -448,22 +624,42 @@ export default function RepositoriesPage() {
                   (r) => r?.full_name && repoFullName && r.full_name.toLowerCase() === repoFullName.toLowerCase()
                 );
                 const isCurrentImporting = importingRepoName === repoFullName;
+                const isRedCross = repo.health_badge === "red_cross" || repo.ci_status === "failing";
+                const hasIssues = (repo.open_issues_count || 0) > 0 || repo.health_badge === "has_issues";
+                const isDiagnosing = diagnosingRepo === repoFullName;
 
                 return (
                   <motion.div
                     key={repo.id || repoFullName}
                     whileHover={{ y: -2 }}
                     className={`p-4 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
-                      isImported
+                      isRedCross
+                        ? "bg-rose-950/20 border-rose-500/40 shadow-sm ring-1 ring-rose-500/20"
+                        : isImported
                         ? "bg-surface-elevated/70 border-emerald-500/30 shadow-sm ring-1 ring-emerald-500/20"
                         : "bg-surface/60 border-border-subtle hover:border-border-strong hover:bg-surface-elevated/40"
                     }`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <span className="font-semibold text-xs text-text-primary font-mono truncate" title={repoFullName}>
-                          {repo.name || repoFullName}
-                        </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {isRedCross ? (
+                            <span title="GitHub Actions CI Failing (Red Cross)" className="shrink-0">
+                              <XCircle className="w-4 h-4 text-rose-500" />
+                            </span>
+                          ) : hasIssues ? (
+                            <span title="Open Issues Detected" className="shrink-0">
+                              <AlertTriangle className="w-4 h-4 text-amber-400" />
+                            </span>
+                          ) : (
+                            <span title="Repository Healthy" className="shrink-0">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                            </span>
+                          )}
+                          <span className="font-semibold text-xs text-text-primary font-mono truncate" title={repoFullName}>
+                            {repo.name || repoFullName}
+                          </span>
+                        </div>
                         <a
                           href={repo.html_url || (repoFullName ? `https://github.com/${repoFullName}` : "#")}
                           target="_blank"
@@ -474,6 +670,15 @@ export default function RepositoriesPage() {
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
+
+                      {isRedCross && (
+                        <div className="mb-1.5 inline-flex items-center gap-1.5 text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                          <XCircle className="w-3 h-3 text-rose-400" />
+                          <span className="truncate max-w-[180px]">
+                            CI Failing: {repo.failed_workflow_name || "Workflow"}
+                          </span>
+                        </div>
+                      )}
 
                       <p className="text-[11px] text-text-muted line-clamp-2 min-h-[32px] leading-relaxed">
                         {repo.description || `Public repository under @${activeAccountUsername}`}
@@ -498,45 +703,42 @@ export default function RepositoriesPage() {
                         )}
                       </div>
 
-                      {isImported ? (
-                        <div className="flex items-center justify-between gap-2 pt-1">
-                          <span className="inline-flex items-center gap-1.5 text-[10px] font-mono text-emerald-400 font-semibold px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
-                            <Check className="w-3 h-3 text-emerald-400" />
-                            In Workspace
-                          </span>
-                          {matchedWorkspaceRepo && (
-                            <button
-                              type="button"
-                              onClick={() => selectRepo(matchedWorkspaceRepo)}
-                              className="text-[10px] font-mono px-2.5 py-1 rounded-lg bg-surface border border-border-subtle hover:border-emerald-500 text-text-secondary hover:text-emerald-400 transition-colors flex items-center gap-1"
-                            >
-                              <span>Inspect</span>
-                              <ArrowUpRight className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        <motion.button
-                          whileHover={{ scale: 1.02 }}
-                          whileTap={{ scale: 0.98 }}
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
                           type="button"
-                          disabled={isCurrentImporting}
-                          onClick={() => handleImportAccountRepo(repo.full_name)}
-                          className="w-full py-1.5 px-3 rounded-lg bg-gradient-to-r from-purple-500/20 to-cyan-500/20 hover:from-purple-500/30 hover:to-cyan-500/30 border border-purple-500/30 hover:border-purple-400 text-text-primary text-xs font-mono font-medium flex items-center justify-center gap-1.5 transition-all shadow-sm disabled:opacity-50"
+                          disabled={isDiagnosing}
+                          onClick={() => handleDiagnoseRepo(repoFullName)}
+                          className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all border disabled:opacity-50 ${
+                            isRedCross || hasIssues
+                              ? "bg-gradient-to-r from-rose-500/20 to-amber-500/20 hover:from-rose-500/30 hover:to-amber-500/30 text-rose-200 border-rose-500/40"
+                              : "bg-surface border-border-subtle hover:border-cyan-400 text-text-secondary hover:text-cyan-300"
+                          }`}
                         >
-                          {isCurrentImporting ? (
+                          {isDiagnosing ? (
                             <>
-                              <RefreshCw className="w-3 h-3 animate-spin text-purple-400" />
-                              <span>Importing &amp; Syncing...</span>
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              <span>Diagnosing...</span>
                             </>
                           ) : (
                             <>
-                              <Plus className="w-3 h-3 text-purple-400" />
-                              <span>Import to Workspace</span>
+                              <Zap className="w-3 h-3" />
+                              <span>{isRedCross || hasIssues ? "Diagnose & Fix" : "Scan Code"}</span>
                             </>
                           )}
-                        </motion.button>
-                      )}
+                        </button>
+                        {!isImported && (
+                          <button
+                            type="button"
+                            disabled={isCurrentImporting}
+                            onClick={() => handleImportAccountRepo(repoFullName)}
+                            className="py-1.5 px-2.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/30 text-purple-200 text-xs font-mono flex items-center gap-1 transition-all disabled:opacity-50 shrink-0"
+                            title="Import to DevSquad workspace"
+                          >
+                            {isCurrentImporting ? <RefreshCw className="w-3 h-3 animate-spin" /> : <Plus className="w-3 h-3" />}
+                            <span>Import</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </motion.div>
                 );
@@ -546,8 +748,21 @@ export default function RepositoriesPage() {
         </motion.div>
 
         {error && (
-          <div className="p-3.5 rounded bg-semantic-danger/10 border border-semantic-danger/30 text-semantic-danger text-xs font-mono">
-            {error}
+          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-mono flex items-center justify-between gap-3 flex-wrap">
+            <span>{error}</span>
+            {(error.toLowerCase().includes("github") || error.includes("401") || error.toLowerCase().includes("token")) && (
+              <Link
+                href="/login?switch=1"
+                onClick={() => {
+                  clearStoredGitHubSession();
+                  clearSession();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-gray-100 text-black font-bold text-xs flex items-center gap-1.5 shrink-0"
+              >
+                <Github className="w-3.5 h-3.5" />
+                <span>Re-Login with GitHub</span>
+              </Link>
+            )}
           </div>
         )}
 
@@ -870,6 +1085,125 @@ export default function RepositoriesPage() {
                     )}
                   </button>
                 </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Permission-Gated Fix & Direct Commit Modal */}
+        <AnimatePresence>
+          {fixModalResult && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 12 }}
+                className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-surface border border-cyan-500/30 shadow-2xl p-6 space-y-4"
+              >
+                <div className="flex items-start justify-between gap-4 pb-3 border-b border-border-subtle">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold">
+                        {fixModalResult.repository_name}
+                      </span>
+                      <span
+                        className={`text-[11px] font-mono px-2 py-0.5 rounded-full uppercase font-bold ${
+                          fixModalResult.severity === "clean"
+                            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                            : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
+                        }`}
+                      >
+                        {fixModalResult.severity}
+                      </span>
+                    </div>
+                    <h3 className="text-base font-bold text-text-primary">{fixModalResult.issue_title}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFixModalResult(null)}
+                    className="p-1.5 rounded-lg bg-surface-elevated border border-border-subtle text-text-muted hover:text-text-primary"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-surface-elevated/60 border border-border-subtle space-y-1">
+                    <span className="text-[11px] font-mono uppercase text-text-muted">Diagnosis</span>
+                    <p className="text-text-primary leading-relaxed">{fixModalResult.problem_diagnosis}</p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-emerald-950/20 border border-emerald-500/20 space-y-1">
+                    <span className="text-[11px] font-mono uppercase text-emerald-400">Root Cause</span>
+                    <p className="text-emerald-200 font-mono leading-relaxed">{fixModalResult.root_cause}</p>
+                  </div>
+                </div>
+
+                <div className="rounded-xl bg-[#06080E] border border-border-subtle p-4 font-mono text-xs overflow-x-auto max-h-64">
+                  <pre className="text-text-primary whitespace-pre-wrap">{fixModalResult.code_patch}</pre>
+                </div>
+
+                {applySuccessUrl && (
+                  <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs font-mono text-emerald-200 flex items-center justify-between">
+                    <span className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      Changes pushed to GitHub successfully!
+                    </span>
+                    <a
+                      href={applySuccessUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1 rounded-lg bg-emerald-500/25 text-emerald-300 font-bold flex items-center gap-1"
+                    >
+                      <span>View on GitHub</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                )}
+
+                {fixModalError && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs font-mono text-rose-300 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                    <span>{fixModalError}</span>
+                  </div>
+                )}
+
+                {fixModalResult.severity !== "clean" && (
+                  <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3">
+                    <label className="flex items-start gap-2.5 text-xs text-amber-100 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={permissionGranted}
+                        onChange={(e) => setPermissionGranted(e.target.checked)}
+                        className="mt-0.5 rounded border-amber-400"
+                      />
+                      <span>
+                        <strong>Permission Confirmation:</strong> I authorize DevSquad to apply this generated patch directly to{" "}
+                        <code className="text-cyan-300">{fixModalResult.repository_name}</code> on GitHub.
+                      </span>
+                    </label>
+
+                    <div className="flex items-center justify-end gap-2.5 flex-wrap">
+                      <button
+                        type="button"
+                        disabled={!permissionGranted || applyingFix}
+                        onClick={() => handleApplyFixWithPermission(false)}
+                        className="px-4 py-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-purple-200 text-xs font-mono font-bold flex items-center gap-1.5 disabled:opacity-40"
+                      >
+                        <GitPullRequest className="w-3.5 h-3.5" />
+                        <span>Approve &amp; Open Pull Request</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!permissionGranted || applyingFix}
+                        onClick={() => handleApplyFixWithPermission(true)}
+                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-300 hover:from-emerald-300 hover:to-teal-200 text-black text-xs font-mono font-bold flex items-center gap-1.5 disabled:opacity-40"
+                      >
+                        {applyingFix ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                        <span>Approve &amp; Commit Fix to main</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </motion.div>
             </div>
           )}

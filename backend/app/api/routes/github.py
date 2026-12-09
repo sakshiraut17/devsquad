@@ -452,10 +452,25 @@ async def create_pull_request_on_github(payload: CreatePullRequestRequest) -> di
                 ) from exc
 
         if payload.commit_direct:
+            issue_closed = False
+            if payload.issue_number:
+                try:
+                    await gh.post_issue_comment(
+                        owner=owner,
+                        repo=repo,
+                        issue_number=payload.issue_number,
+                        body=f"✅ Resolved and committed directly to `{default_branch}` via DevSquad (`{commit_msg}`).",
+                    )
+                    await gh.close_issue(owner, repo, payload.issue_number)
+                    issue_closed = True
+                except Exception as exc:
+                    logger.warning(f"Could not auto-close issue #{payload.issue_number} after direct commit: {exc}")
+
             file_target = committed_files[0] if committed_files else ""
             return {
                 "success": True,
                 "committed_to_main": True,
+                "issue_closed": issue_closed,
                 "branch": default_branch,
                 "committed_files": committed_files,
                 "commit_message": commit_msg,
@@ -614,6 +629,163 @@ async def list_user_repositories(
         return scraped_repos
 
     return []
+
+
+@router.get("/user/repos-health", response_model=list[dict[str, Any]])
+async def list_user_repositories_with_health(
+    username: Optional[str] = Query(None),
+    token: Optional[str] = Query(None),
+    limit: int = Query(18, ge=1, le=40),
+) -> list[dict[str, Any]]:
+    """Fetch user's GitHub repositories and scan each for red-cross CI failures and open issues."""
+    import asyncio
+
+    active_token = token or (settings.github_token.get_secret_value() if settings.github_token else None)
+    repos_raw: list[dict[str, Any]] = []
+
+    try:
+        async with GitHubService(token=active_token) as gh:
+            repos = await gh.list_user_repositories(
+                username=None if active_token else username,
+                page=1,
+                per_page=limit,
+            )
+            repos_raw = [r.model_dump() for r in repos]
+    except Exception as exc:
+        logger.warning(f"GitHub API repos-health fetch failed ({exc}), trying public scrape.")
+
+    if not repos_raw and username:
+        repos_raw = (await _scrape_public_user_repositories(username))[:limit]
+
+    if not repos_raw:
+        return []
+
+    async with GitHubService(token=active_token) as gh:
+        async def _enrich(repo_dict: dict[str, Any]) -> dict[str, Any]:
+            owner = repo_dict.get("owner") or ""
+            name = repo_dict.get("name") or ""
+            branch = repo_dict.get("default_branch") or "main"
+            ci = await gh.get_repo_ci_health(owner, name, branch=branch)
+            open_issues = int(repo_dict.get("open_issues_count") or 0)
+
+            if ci["ci_status"] == "failing":
+                health_badge = "red_cross"
+            elif open_issues > 0:
+                health_badge = "has_issues"
+            else:
+                health_badge = "healthy"
+
+            return {
+                **repo_dict,
+                "ci_status": ci["ci_status"],
+                "failed_workflow_name": ci.get("workflow_name"),
+                "failed_run_url": ci.get("run_url"),
+                "ci_conclusion": ci.get("conclusion"),
+                "health_badge": health_badge,
+            }
+
+        enriched = await asyncio.gather(*[_enrich(r) for r in repos_raw[:limit]])
+
+    priority = {"red_cross": 0, "has_issues": 1, "healthy": 2}
+    enriched_sorted = sorted(
+        enriched,
+        key=lambda r: (priority.get(r["health_badge"], 3), -(r.get("open_issues_count") or 0)),
+    )
+    return enriched_sorted
+
+
+class CreateDemoErrorRepoRequest(BaseModel):
+    name: str = Field(default="devsquad-error-demo", min_length=2, max_length=80)
+    token: Optional[str] = None
+
+
+@router.post("/create-demo-error-repo", response_model=dict[str, Any])
+async def create_demo_error_repository(payload: CreateDemoErrorRepoRequest) -> dict[str, Any]:
+    """Create a real repository on the user's GitHub account with a Python bug, failing test, and open issue."""
+    active_token = payload.token or (settings.github_token.get_secret_value() if settings.github_token else None)
+    if not active_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Please sign in with GitHub (or provide a GitHub token with 'repo' scope) to create a demo repository.",
+        )
+
+    async with GitHubService(token=active_token) as gh:
+        try:
+            profile = await gh.get_user_profile()
+        except GitHubAuthError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Your GitHub token expired or is invalid. Please click 'Login with GitHub' again to refresh your authorization.",
+            ) from exc
+        owner = profile.get("login")
+        if not owner:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Could not resolve GitHub username.")
+
+        try:
+            created = await gh.create_repository(
+                name=payload.name,
+                description="DevSquad test repo with intentional ZeroDivisionError & failing test for AI auto-fix verification.",
+                private=False,
+            )
+            default_branch = created.get("default_branch", "main")
+        except GitHubAPIError as exc:
+            raise HTTPException(status_code=exc.status_code or 400, detail=str(exc)) from exc
+
+        buggy_code = (
+            'def calculate_average(numbers: list[float]) -> float:\n'
+            '    """Return the arithmetic mean of numbers."""\n'
+            '    # BUG: Raises ZeroDivisionError when numbers is empty\n'
+            '    return sum(numbers) / len(numbers)\n'
+            '\n\n'
+            'if __name__ == "__main__":\n'
+            '    print(calculate_average([]))\n'
+        )
+        test_code = (
+            'from calculator import calculate_average\n\n\n'
+            'def test_calculate_average_non_empty():\n'
+            '    assert calculate_average([10, 20, 30]) == 20.0\n\n\n'
+            'def test_calculate_average_empty_list():\n'
+            '    assert calculate_average([]) == 0.0\n'
+        )
+
+        await gh.update_file_contents(
+            owner=owner,
+            repo=payload.name,
+            file_path="calculator.py",
+            content=buggy_code,
+            message="feat: add calculator module (with empty-list bug)",
+            branch=default_branch,
+        )
+        await gh.update_file_contents(
+            owner=owner,
+            repo=payload.name,
+            file_path="test_calculator.py",
+            content=test_code,
+            message="test: add unit tests for calculate_average",
+            branch=default_branch,
+        )
+
+        issue = await gh.create_issue(
+            owner=owner,
+            repo=payload.name,
+            title="ZeroDivisionError in calculator.py when calculate_average([]) is called",
+            body=(
+                "### Error Details\n"
+                "`test_calculate_average_empty_list` fails with `ZeroDivisionError: division by zero` "
+                "in `calculator.py` line 4 (`return sum(numbers) / len(numbers)`).\n\n"
+                "### Expected Behavior\n"
+                "`calculate_average([])` should safely return `0.0`."
+            ),
+            labels=["bug"],
+        )
+
+        return {
+            "success": True,
+            "full_name": f"{owner}/{payload.name}",
+            "html_url": created.get("html_url") or f"https://github.com/{owner}/{payload.name}",
+            "issue_number": issue.get("number"),
+            "issue_url": issue.get("html_url"),
+        }
 
 
 @router.get("/user/issues", response_model=list[dict[str, Any]])

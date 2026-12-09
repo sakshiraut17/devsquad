@@ -501,9 +501,13 @@ export default function CommandCenterPage() {
                     <Sparkles className="w-3.5 h-3.5 text-purple-400" />
                     <span className="text-text-primary text-[11px]">LLM Synthesis Engine</span>
                   </div>
-                  <span className="text-emerald-400 text-[11px] font-semibold flex items-center gap-1">
+                  <span className="text-emerald-400 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    GEMINI 2.0 FLASH
+                    {(health?.components?.llm?.details as any)?.provider
+                      ? `${String((health?.components?.llm?.details as any).provider).toUpperCase()} (${(health?.components?.llm?.details as any).model || "active"})`
+                      : health?.components?.llm?.status === "operational"
+                      ? "ACTIVE"
+                      : "LLM"}
                   </span>
                 </div>
 

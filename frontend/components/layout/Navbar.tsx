@@ -116,28 +116,28 @@ export function Navbar({ onRefresh, title, subtitle, onSelectIssueForSolve }: Na
 
   return (
     <>
-      <header className="h-16 border-b border-border-subtle bg-surface/85 backdrop-blur-xl px-6 flex items-center justify-between sticky top-0 z-20">
+      <header className="min-h-[4rem] py-2 border-b border-border-subtle bg-surface/85 backdrop-blur-xl px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
         {/* Title & View Context */}
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="text-sm sm:text-base font-bold text-text-primary tracking-tight font-sans">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-bold text-text-primary tracking-tight font-sans truncate">
               {title || "Command Center"}
             </h1>
             {subtitle && (
-              <p className="text-xs text-text-muted font-sans">{subtitle}</p>
+              <p className="text-xs text-text-muted font-sans truncate">{subtitle}</p>
             )}
           </div>
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-mono font-medium">
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-mono font-medium whitespace-nowrap shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
             v0.2.0
           </span>
         </div>
 
         {/* Control Room Top Indicators */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           {/* Real Backend Status Indicator with Tooltip */}
           <div
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-elevated/80 border border-border-subtle text-xs font-sans group relative cursor-help"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-elevated/80 border border-border-subtle text-xs font-sans group relative cursor-help whitespace-nowrap shrink-0"
             title={
               backendStatus === "operational"
                 ? "FastAPI backend & Docker sandbox are fully operational."
@@ -178,7 +178,7 @@ export function Navbar({ onRefresh, title, subtitle, onSelectIssueForSolve }: Na
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             onClick={() => setIsGitHubModalOpen(true)}
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-sans transition-all ${
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-sans transition-all whitespace-nowrap shrink-0 ${
               githubProfile
                 ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400 shadow-sm"
                 : "bg-surface-elevated/80 border-border-subtle text-text-secondary hover:text-text-primary hover:border-cyan-400/40"

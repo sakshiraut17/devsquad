@@ -92,9 +92,9 @@ export function IssueDispatcherModal({
     loadRepos();
   }, [isOpen, selectedRepoId]);
 
-  // When selected repository changes, load issues
+  // When selected repository changes (and modal is open), load issues
   useEffect(() => {
-    if (!selectedRepoId) return;
+    if (!isOpen || !selectedRepoId) return;
     const repo = repositories.find((r) => r.id === selectedRepoId);
     setSelectedRepo(repo || null);
 
@@ -138,7 +138,7 @@ export function IssueDispatcherModal({
     };
 
     loadRepoIssues();
-  }, [selectedRepoId, repositories, preselectedIssueId]);
+  }, [isOpen, selectedRepoId, repositories, preselectedIssueId]);
 
   // Fetch issue details by issue number
   const handleFetchRemoteIssueNumber = async () => {

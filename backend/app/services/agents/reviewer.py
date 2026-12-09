@@ -7,6 +7,7 @@ from app.schemas.patch import PatchItem
 from app.schemas.plan import StructuredPlan
 from app.schemas.review import ReviewFinding, ReviewResponse
 from app.schemas.test_result import TestResult
+from app.services.ecc_playbook import get_ecc_playbook
 from app.services.llm.base import LLMProvider, LLMResponse
 
 logger = logging.getLogger("devsquad.reviewer")
@@ -36,7 +37,7 @@ Recommendation Rules:
 - 'reject': Fundamentally flawed approach or CRITICAL vulnerabilities requiring a new strategy.
 
 Remember: Your recommendation is purely advisory for the human maintainer. You cannot authorize pull requests or production deployments.
-"""
+""" + "\n" + get_ecc_playbook("reviewer")
 
 
 class ReviewerAgent:

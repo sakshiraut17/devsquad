@@ -38,9 +38,12 @@ class Settings(BaseSettings):
     groq_model: str = "openai/gpt-oss-120b"
     groq_base_url: str = "https://api.groq.com/openai/v1"
 
-    # GitHub Integration
+    # GitHub Integration & OAuth
     github_token: SecretStr = SecretStr("")
     github_api_url: str = "https://api.github.com"
+    github_client_id: str = ""
+    github_client_secret: SecretStr = SecretStr("")
+    github_oauth_redirect_uri: str = "http://localhost:3000/login"
 
     # Docker Sandbox Configuration
     docker_sandbox_enabled: bool = True

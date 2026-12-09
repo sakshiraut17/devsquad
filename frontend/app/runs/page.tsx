@@ -72,21 +72,21 @@ export default function RunsDashboardPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 shrink-0">
             <button
               onClick={() => setIsDispatcherOpen(true)}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-black text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md shadow-cyan-500/20 transition-all"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-black text-xs sm:text-sm font-bold flex items-center gap-2 shadow-md shadow-cyan-500/20 transition-all whitespace-nowrap shrink-0"
             >
-              <PlayCircle className="w-4 h-4 fill-black" />
+              <PlayCircle className="w-4 h-4 shrink-0" />
               Dispatch Issue Run
             </button>
 
-            <div className="flex items-center gap-2">
-              <Filter className="w-4 h-4 text-text-muted" />
+            <div className="flex items-center gap-2 shrink-0">
+              <Filter className="w-4 h-4 text-text-muted shrink-0" />
               <select
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value as any)}
-                className="text-xs sm:text-sm bg-surface-elevated border border-border-subtle rounded-xl px-3 py-2 text-text-primary focus:outline-none focus:border-cyan-400"
+                className="text-xs sm:text-sm bg-surface-elevated border border-border-subtle rounded-xl px-3 py-2 text-text-primary focus:outline-none focus:border-cyan-400 whitespace-nowrap"
               >
                 <option value="ALL">All Run Statuses</option>
                 <option value="AWAITING_APPROVAL">Awaiting Approval</option>
