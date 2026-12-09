@@ -591,4 +591,60 @@ export const api = {
       body: JSON.stringify(payload),
     });
   },
+
+  async getGitHubOAuthConfig(): Promise<{
+    oauth_configured: boolean;
+    client_id: string | null;
+    authorize_url: string | null;
+    redirect_uri?: string;
+  }> {
+    return fetchWithAuth("/api/v1/auth/github/config");
+  },
+
+  async configureGitHubOAuth(
+    clientId: string,
+    clientSecret: string,
+    redirectUri?: string
+  ): Promise<{ oauth_configured: boolean; client_id: string; authorize_url: string }> {
+    return fetchWithAuth("/api/v1/auth/github/configure", {
+      method: "POST",
+      body: JSON.stringify({
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+      }),
+    });
+  },
+
+  async githubOAuthCallback(code: string, redirectUri?: string): Promise<any> {
+    return fetchWithAuth("/api/v1/auth/github/callback", {
+      method: "POST",
+      body: JSON.stringify({ code, redirect_uri: redirectUri }),
+    });
+  },
+
+  async githubDirectLogin(token?: string, username?: string): Promise<any> {
+    return fetchWithAuth("/api/v1/auth/github-login", {
+      method: "POST",
+      body: JSON.stringify({ token, username }),
+    });
+  },
+
+  async getUserRepositoriesHealth(
+    username?: string,
+    token?: string,
+    limit = 18
+  ): Promise<any[]> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (username) params.set("username", username);
+    if (token) params.set("token", token);
+    return fetchWithAuth<any[]>(`/api/v1/github/user/repos-health?${params.toString()}`);
+  },
+
+  async createDemoErrorRepo(name = "devsquad-error-demo", token?: string): Promise<any> {
+    return fetchWithAuth("/api/v1/github/create-demo-error-repo", {
+      method: "POST",
+      body: JSON.stringify({ name, token }),
+    });
+  },
 };

@@ -7,6 +7,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
+from app.services.ecc_playbook import get_ecc_playbook
 from app.services.github_service import GitHubIssue, GitHubRepoMetadata, GitHubService
 from app.services.llm.factory import get_llm_provider
 
@@ -456,38 +457,58 @@ class QuickSolverService:
         except Exception as exc:
             logger.info(f"GitHub API service exception: {exc}")
 
-        # 3. If no issue number specified, no custom problem provided, and no open issues found: Report Clean Repo
+        # 3. Check for CI red-cross failures before declaring a repo clean
+        ci_failure_context: Optional[dict[str, Any]] = None
         if not issue_data and not custom_problem and not issue_number:
-            is_clean = False
-            if repo_meta.open_issues_count == 0:
-                is_clean = True
-            else:
-                is_clean = await self._is_repo_issue_free(owner, repo)
+            try:
+                async with GitHubService(token=self.token) as gh:
+                    ci_info = await gh.get_repo_ci_health(owner, repo, branch=repo_meta.default_branch)
+                    if ci_info.get("ci_status") == "failing":
+                        ci_failure_context = ci_info
+            except Exception:
+                pass
 
-            if is_clean:
-                return QuickSolverResult(
-                    repository_name=full_repo_name,
-                    issue_number=None,
-                    issue_title=f"No Active Issues in {full_repo_name}",
-                    issue_url=f"https://github.com/{full_repo_name}/issues",
-                    problem_diagnosis=f"Repository {full_repo_name} is in a clean, healthy state with 0 active issues or reported errors on GitHub.",
-                    root_cause="Clean Codebase: No unresolved defect reports, runtime errors, or active issue tickets found on GitHub.",
-                    severity="clean",
-                    affected_files=[],
-                    proposed_solution=f"No repairs or code patches are required for {full_repo_name}. Everything is verified and passing.\n\nTip: If you want to diagnose a specific error or test a bug, click '+ Add custom stack trace / reproduction instructions' above and enter your error message.",
-                    code_patch=f"# Repository: {full_repo_name}\n# Status: CLEAN (0 active issues)\n# All integrity checks passing. No code patch required.\n",
-                    verification_steps=[
-                        f"GitHub Issue Tracker: 0 open issues (verified)",
-                        f"Repository '{full_repo_name}' is healthy",
-                        "Ready for new feature branches or defect submissions",
-                    ],
-                    execution_time_seconds=round(time.time() - start_time, 2),
-                    is_ai_generated=False,
-                    ai_provider_used="clean_repository_detector",
-                )
+            if not ci_failure_context:
+                is_clean = False
+                if repo_meta.open_issues_count == 0:
+                    is_clean = True
+                else:
+                    is_clean = await self._is_repo_issue_free(owner, repo)
+
+                if is_clean:
+                    return QuickSolverResult(
+                        repository_name=full_repo_name,
+                        issue_number=None,
+                        issue_title=f"No Active Issues in {full_repo_name}",
+                        issue_url=f"https://github.com/{full_repo_name}/issues",
+                        problem_diagnosis=f"Repository {full_repo_name} is in a clean, healthy state with 0 active issues or failing CI runs on GitHub.",
+                        root_cause="Clean Codebase: No unresolved defect reports, runtime errors, or failing CI checks found on GitHub.",
+                        severity="clean",
+                        affected_files=[],
+                        proposed_solution=f"No repairs or code patches are required for {full_repo_name}. Everything is verified and passing.\n\nTip: If you want to diagnose a specific error or test a bug, click '+ Add custom stack trace / reproduction instructions' above and enter your error message.",
+                        code_patch=f"# Repository: {full_repo_name}\n# Status: CLEAN (0 active issues, CI healthy)\n# All integrity checks passing. No code patch required.\n",
+                        verification_steps=[
+                            f"GitHub Issue Tracker: 0 open issues (verified)",
+                            f"GitHub Actions CI: No failing checks",
+                            "Ready for new feature branches or defect submissions",
+                        ],
+                        execution_time_seconds=round(time.time() - start_time, 2),
+                        is_ai_generated=False,
+                        ai_provider_used="clean_repository_detector",
+                    )
 
         # 4. Determine issue title and description for problem analysis
-        if not issue_data and issue_number:
+        if ci_failure_context:
+            wf_name = ci_failure_context.get("workflow_name") or "GitHub Actions CI"
+            issue_title = f"Failing CI Check (Red Cross): {wf_name}"
+            issue_body = (
+                f"GitHub Actions workflow '{wf_name}' failed with conclusion "
+                f"'{ci_failure_context.get('conclusion')}' on branch '{repo_meta.default_branch}'.\n"
+                f"Failed run URL: {ci_failure_context.get('run_url') or 'N/A'}\n"
+                f"Inspect the repository files and diagnose/fix the error causing this CI failure."
+            )
+            issue_url = ci_failure_context.get("run_url") or f"https://github.com/{full_repo_name}/actions"
+        elif not issue_data and issue_number:
             public_title = await self._fetch_public_issue_title(owner, repo, issue_number)
             if public_title:
                 issue_title = public_title
@@ -495,11 +516,11 @@ class QuickSolverService:
             else:
                 issue_title = custom_problem[:80] if custom_problem else f"Issue #{issue_number} on {full_repo_name}"
                 issue_body = custom_problem or f"Diagnostic request for issue #{issue_number}"
+            issue_url = f"https://github.com/{full_repo_name}/issues/{issue_number}"
         else:
             issue_title = issue_data.title if issue_data else (custom_problem[:80] if custom_problem else f"Diagnostic for {full_repo_name}")
             issue_body = issue_data.body if issue_data else (custom_problem or "No detailed description provided.")
-
-        issue_url = issue_data.html_url if issue_data else (f"https://github.com/{full_repo_name}/issues/{issue_number}" if issue_number else f"https://github.com/{full_repo_name}")
+            issue_url = issue_data.html_url if issue_data else f"https://github.com/{full_repo_name}"
 
         # Extract file names from issue, error description, and stack traces
         all_context_text = f"{issue_title}\n{issue_body}\n" + "\n".join(issue_comments) + (f"\n{custom_problem}" if custom_problem else "")
@@ -516,21 +537,39 @@ class QuickSolverService:
             target_files = code_files[:4]
 
         # Retrieve real file contents from GitHub
+        branches_to_try = [repo_meta.default_branch]
+        if "master" not in branches_to_try:
+            branches_to_try.append("master")
+        if "main" not in branches_to_try:
+            branches_to_try.append("main")
+
         async with GitHubService(token=self.token) as gh:
             for file_path in target_files[:5]:
-                try:
-                    fobj = await gh.get_file_content(owner, repo, file_path, ref=repo_meta.default_branch)
-                    if fobj and fobj.content and not fobj.is_binary:
-                        sample_snippets[file_path] = fobj.content[:5000]
-                except Exception:
+                file_loaded = False
+                for b_branch in branches_to_try:
+                    if file_loaded:
+                        break
                     try:
-                        raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{repo_meta.default_branch}/{file_path}"
-                        async with httpx.AsyncClient(timeout=4.0) as client:
-                            resp = await client.get(raw_url)
-                            if resp.status_code == 200:
-                                sample_snippets[file_path] = resp.text[:5000]
+                        fobj = await gh.get_file_content(owner, repo, file_path, ref=b_branch)
+                        if fobj and fobj.content and not fobj.is_binary:
+                            sample_snippets[file_path] = fobj.content[:5000]
+                            file_loaded = True
+                            repo_meta.default_branch = b_branch
                     except Exception:
                         pass
+
+                if not file_loaded:
+                    for b_branch in branches_to_try:
+                        try:
+                            raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{b_branch}/{file_path}"
+                            async with httpx.AsyncClient(timeout=4.0) as client:
+                                resp = await client.get(raw_url)
+                                if resp.status_code == 200:
+                                    sample_snippets[file_path] = resp.text[:5000]
+                                    repo_meta.default_branch = b_branch
+                                    break
+                        except Exception:
+                            pass
 
         # 5. Generate diagnosis & solution using live Groq AI engine
         result = await self._generate_solution(
@@ -752,7 +791,8 @@ class QuickSolverService:
                     "You are DevSquad AI Lead Software Engineer. You analyze GitHub repository issues "
                     "with high technical accuracy, pinpoint the root cause in the real codebase, and provide an immediate, "
                     "concrete unified git diff patch with verification steps. "
-                    "Format your answer with clearly demarcated sections: DIAGNOSIS, ROOT CAUSE, SEVERITY, AFFECTED FILES, SOLUTION, DIFF, VERIFICATION."
+                    "Format your answer with clearly demarcated sections: DIAGNOSIS, ROOT CAUSE, SEVERITY, AFFECTED FILES, SOLUTION, DIFF, VERIFICATION.\n\n"
+                    + get_ecc_playbook("quick_solver")
                 )
                 ai_text = await llm.generate_text(prompt=prompt, system_instruction=system_instruction)
                 return self._parse_llm_response(
@@ -912,6 +952,13 @@ Please respond in this exact structured format:
             severity = "clean"
             code_patch = f"# Repository: {repo_name}\n# Status: CLEAN (No error found in codebase)\n# All integrity checks passing. No code patch required.\n"
 
+        final_title = issue_title
+        if severity == "clean":
+            if issue_number:
+                final_title = f"Resolved on GitHub: Issue #{issue_number} is already fixed"
+            else:
+                final_title = f"Healthy Codebase: No errors detected in {repo_name}"
+
         if code_patch and not code_patch.startswith("--- ") and not code_patch.startswith("diff --git"):
             target_f = affected_files[0] if affected_files else "fix.patch"
             code_patch = f"--- a/{target_f}\n+++ b/{target_f}\n" + code_patch
@@ -928,7 +975,7 @@ Please respond in this exact structured format:
         return QuickSolverResult(
             repository_name=repo_name,
             issue_number=issue_number,
-            issue_title=issue_title,
+            issue_title=final_title,
             issue_url=issue_url,
             problem_diagnosis=diagnosis,
             root_cause=root_cause,

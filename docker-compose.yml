@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  devsquad-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: devsquad-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - backend/.env
+    environment:
+      - DEVSQUAD_HOST=0.0.0.0
+      - DEVSQUAD_PORT=8000
+      - DEVSQUAD_DATABASE_URL=sqlite+aiosqlite:////app/data/devsquad.db
+    volumes:
+      - devsquad_data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  devsquad-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: devsquad-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+    depends_on:
+      - devsquad-backend
+
+volumes:
+  devsquad_data:

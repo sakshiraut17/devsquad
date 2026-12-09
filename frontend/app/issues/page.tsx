@@ -39,6 +39,33 @@ export default function IssuesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isDispatcherOpen, setIsDispatcherOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+
+  const syncGitHubIssues = async () => {
+    setIsSyncing(true);
+    setSyncNotice(null);
+    try {
+      const token = getStoredGitHubToken() || undefined;
+      const repos = await api.getRepositories();
+      let totalSynced = 0;
+      for (const repo of repos) {
+        try {
+          const res = await api.importRepository(repo.full_name, true, token);
+          totalSynced += res.synced_issues_count ?? 0;
+        } catch (e) {
+          console.warn("Failed syncing repo", repo.full_name, e);
+        }
+      }
+      await loadIssues();
+      setSyncNotice(`Synced with GitHub: ${totalSynced} new or updated issue(s).`);
+      setTimeout(() => setSyncNotice(null), 4000);
+    } catch (err: any) {
+      setError(err?.message || "Failed to sync issues from GitHub");
+    } finally {
+      setIsSyncing(false);
+    }
+  };
 
   // Quick Solve state
   const [isSolving, setIsSolving] = useState(false);
@@ -177,6 +204,13 @@ export default function IssuesPage() {
           </div>
         )}
 
+        {syncNotice && (
+          <div className="p-3.5 rounded bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-cyan-400" />
+            <span>{syncNotice}</span>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 font-sans">
           {/* Issue Browser Left Rail */}
           <div className="lg:col-span-1 space-y-3.5">
@@ -184,12 +218,23 @@ export default function IssuesPage() {
               <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
                 Defect Queue ({filteredIssues.length})
               </h2>
-              <button
-                onClick={() => setIsDispatcherOpen(true)}
-                className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 flex items-center gap-1 transition-colors"
-              >
-                + Dispatch Run
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={syncGitHubIssues}
+                  disabled={isSyncing}
+                  className="text-xs font-semibold text-text-secondary hover:text-cyan-400 flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  title="Sync open issues directly from GitHub"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin text-cyan-400" : ""}`} />
+                  <span>{isSyncing ? "Syncing..." : "Sync GitHub"}</span>
+                </button>
+                <button
+                  onClick={() => setIsDispatcherOpen(true)}
+                  className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 flex items-center gap-1 transition-colors"
+                >
+                  + Dispatch Run
+                </button>
+              </div>
             </div>
 
             {/* Search & State Filter Controls */}
