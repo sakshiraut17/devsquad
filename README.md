@@ -23,6 +23,8 @@ GitHub Repo / Issue → Repository Context → Planner → Coder (Groq) → Secu
 - **Ultra-Fast LLM Inference via Groq**: Powered by `openai/gpt-oss-120b` (with fallback to Gemini 2.0 Flash and OpenAI GPT-4o).
 - **Direct GitHub Repository Inspection**: Pulls recursive file trees and source code directly from GitHub, analyzes stack traces and bug reports, and produces unified diffs with exact context matching.
 - **Accurate Clean-Codebase Detection**: Automatically verifies when a repository has 0 open issues or when the codebase is already bug-free, preventing false diagnoses.
+- **GitHub OAuth 2.0 Login & Red-Cross (❌) CI Scanner**: Sign in directly with your GitHub account (`Login with GitHub`), automatically fetch all repositories, detect failing GitHub Actions workflows (Red Cross ❌) and open issues, and apply permission-gated fixes (auto-closing resolved issues on direct commit).
+- **ECC (`affaan-m/ECC`) Engineering Playbooks**: Embeds Everything Claude Code coding, security, and testing standards (`ecc_playbook.py` & `CLAUDE.md`) directly into Planner, Coder, Reviewer, and QuickSolver prompts.
 - **One-Click GitHub Publishing**:
   - **Commit Directly to Default Branch (`main`)**: Applies the verified unified diff via GitHub Contents API and commits changes immediately.
   - **Automated Pull Request Publication**: Creates a topic branch (`devsquad/fix-...`), commits modified files, and opens a structured PR with diagnostic summaries and verification commands.
@@ -45,12 +47,13 @@ devsquad/
 │   │   ├── core/                        # Config, Logging, Security, Secret Masking
 │   │   ├── db/                          # SQLAlchemy 2.0 async engine, aiosqlite/asyncpg, 8 core models
 │   │   ├── schemas/                     # Pydantic V2 validated domain contracts
-│   │   ├── services/                    # QuickSolver, GitHubService, HealthService, AI Security Guardian
+│   │   ├── services/                    # QuickSolver, GitHubService, HealthService, AI Security Guardian, ECC Playbook
 │   │   │   ├── agents/                  # Planner, Coder, Tester, Reviewer, DiffUtils
 │   │   │   └── llm/                     # Groq, OpenAI, Gemini, Synthetic LLM providers
 │   │   └── orchestration/               # LangGraph StateGraph, Checkpointers & Node Routing
 │   ├── alembic/                         # Async database migrations
-│   ├── tests/                           # Complete test suite (133 backend unit & security tests)
+│   ├── tests/                           # Complete test suite (backend unit, integration & security tests)
+│   ├── Dockerfile                       # Backend container image
 │   ├── pyproject.toml                   # Python dependencies & tooling
 │   └── .env.example                     # Backend environment configuration template
 ├── frontend/                            # Next.js 14 Production Frontend (App Router, TypeScript)
@@ -75,6 +78,8 @@ devsquad/
 │   ├── tests/                           # Frontend verification test suite (19 unit tests)
 │   ├── tailwind.config.ts               # Custom Charcoal & Cyan/Emerald design system
 │   └── .env.example                     # Frontend environment configuration template
+├── CLAUDE.md                            # ECC project onboarding & engineering standards
+├── docker-compose.yml                   # Full-stack Docker Compose setup (backend + frontend)
 ├── start_devsquad.ps1                   # Single-command platform launcher for Windows
 └── README.md
 ```
@@ -179,7 +184,12 @@ npm run type-check
 
 ## Running the Platform
 
-You can launch both frontend and backend using the included PowerShell script:
+You can launch both frontend and backend using **Docker Compose**:
+```powershell
+docker compose up -d --build
+```
+
+Or using the included PowerShell script:
 ```powershell
 .\start_devsquad.ps1
 ```
