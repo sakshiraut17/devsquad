@@ -152,6 +152,7 @@ pip install -e ".[dev]"
 # Configure environment variables
 copy .env.example .env
 # Set DEVSQUAD_LLM_PROVIDER=groq and DEVSQUAD_GROQ_API_KEY=gsk_... in .env
+# Optional: set DEVSQUAD_GITHUB_CLIENT_ID and DEVSQUAD_GITHUB_CLIENT_SECRET for GitHub OAuth 2.0 login
 
 # Run database migrations
 alembic upgrade head
@@ -168,7 +169,7 @@ copy .env.example .env.local
 
 ## Automated Verification
 
-### Backend Pytest Suite (133 passing tests)
+### Backend Pytest Suite (136 passing tests)
 ```powershell
 pytest backend/tests/unit -v
 ```
@@ -178,6 +179,7 @@ pytest backend/tests/unit -v
 cd frontend
 npm test
 npm run type-check
+npm run lint
 ```
 
 ---
@@ -220,4 +222,4 @@ npm run dev
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT License.
